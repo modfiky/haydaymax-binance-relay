@@ -1,0 +1,1 @@
+{"engines":{"node":">=18"},"name":"haydaymax-binance-relay","private":true,"scripts":{"start":"node server.js"},"type":"module"}
