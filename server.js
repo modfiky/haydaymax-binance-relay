@@ -1,4 +1,4 @@
-// HayDayMax Binance relay v4 — Render (Frankfurt) free web service
+// HayDayMax Binance relay v5 — Render (Frankfurt) free web service
 // Same logic as Cloudflare Worker version, plain Node http, no dependencies.
 // Secrets via Render Environment: BINANCE_API_KEY, BINANCE_API_SECRET,
 // RELAY_SHARED_SECRET. Never in code/chat/git.
@@ -80,7 +80,7 @@ function noteCodeOf(v) { const raw = String(v ?? "").toUpperCase(); const m = ra
   return !!t && t >= from && t <= to;
 }
 
-function errorParts(e) {
+function senderOf(tx){const cands=[tx?.payerInfo?.name,tx?.payerName,tx?.counterparty?.name,tx?.senderName,tx?.fromName,tx?.payerInfo?.binanceId,tx?.payerId];for(const c of cands){const v=String(c??"").trim();if(v)return v.slice(0,80)}return ""} function seenInfo(data,pending){const seen=data.filter(item=>noteCodeOf(item?.note)===noteCodeOf(pending.note_code));if(!seen.length)return{detail:"no_transfer_with_note"};const ok=seen.some(item=>{const a=usdtAmountOf(item);return a!==null&&a>0&&Math.round(a*100)===Math.round(Number(pending.pay_amount)*100)});const first=seen[0];return{detail:ok?"note_and_amount_seen_time_outside_window":"note_seen_amount_mismatch",seen_amount:usdtAmountOf(first),seen_tx_id:txIdOf(first),seen_time_iso:txTimeOf(first)?new Date(txTimeOf(first)).toISOString():null,sender:senderOf(first)}} function errorParts(e) {
   const msg = e instanceof Error ? e.message : "";
   const rest = msg.startsWith("binance_error:") ? msg.slice(14) : "";
   const sep = rest.indexOf(":");
@@ -137,7 +137,7 @@ const server = http.createServer(async (req, res) => {
       await binancePayHistory(now - 60 * 1000, now);
       return send({ status: "configured", configured: true, colo: region, country: "DE" });
     }
-    if (payload.action === "check_batch") { const list=Array.isArray(payload.pending)?payload.pending.slice(0,50):[]; if(!list.length) return send({status:"ok",results:[],colo:region,country:"DE"}); const from=Math.min(...list.map(x=>new Date(x.note_created_at).getTime()-120000)); const to=Math.max(...list.map(x=>new Date(x.expires_at).getTime()+600000)); if(!Number.isFinite(from)||!Number.isFinite(to)||to<from||to-from>86400000) return send({status:"error",error:"bad_window"},400); const data=await binancePayHistory(from,Math.min(to,Date.now()+60000)); const results=list.map(pending=>{const tx=data.find(item=>matchTransaction(item,pending)); if(tx) return {note_code:pending.note_code,status:"matched",tx:{id:txIdOf(tx),amount:usdtAmountOf(tx),currency:"USDT",time_iso:new Date(txTimeOf(tx)).toISOString()}}; const seen=data.filter(item=>noteCodeOf(item?.note)===noteCodeOf(pending.note_code)); let detail="no_transfer_with_note"; if(seen.length){const ok=seen.some(item=>{const a=usdtAmountOf(item);return a!==null&&a>0&&Math.round(a*100)===Math.round(Number(pending.pay_amount)*100)});detail=ok?"note_and_amount_seen_time_outside_window":"note_seen_amount_mismatch"} return {note_code:pending.note_code,status:"waiting",detail};}); return send({status:"ok",results,tx_count:data.length,colo:region,country:"DE"}); } if (payload.action === "check") {
+    if(payload.action==="scan_unnoted"){const mins=Math.min(60,Math.max(5,Number(payload.minutes)||20));const now=Date.now();const data=await binancePayHistory(now-mins*60000,now+60000);const items=data.filter(tx=>{const a=usdtAmountOf(tx);return txIdOf(tx)&&a!==null&&a>0&&!/^HD-[A-Z0-9]{8}$/.test(noteCodeOf(tx.note))}).slice(0,20).map(tx=>({tx_id:txIdOf(tx),amount:usdtAmountOf(tx),time_iso:txTimeOf(tx)?new Date(txTimeOf(tx)).toISOString():null,sender:senderOf(tx),note:String(tx.note??"").slice(0,60)}));return send({status:"ok",items,colo:region,country:"DE"})}     if (payload.action === "check_batch") { const list=Array.isArray(payload.pending)?payload.pending.slice(0,50):[]; if(!list.length) return send({status:"ok",results:[],colo:region,country:"DE"}); const from=Math.min(...list.map(x=>new Date(x.note_created_at).getTime()-120000)); const to=Math.max(...list.map(x=>new Date(x.expires_at).getTime()+600000)); if(!Number.isFinite(from)||!Number.isFinite(to)||to<from||to-from>86400000) return send({status:"error",error:"bad_window"},400); const data=await binancePayHistory(from,Math.min(to,Date.now()+60000)); const results=list.map(pending=>{const tx=data.find(item=>matchTransaction(item,pending)); if(tx) return {note_code:pending.note_code,status:"matched",tx:{id:txIdOf(tx),amount:usdtAmountOf(tx),currency:"USDT",time_iso:new Date(txTimeOf(tx)).toISOString()}}; return {note_code:pending.note_code,status:"waiting",...seenInfo(data,pending)};}); return send({status:"ok",results,tx_count:data.length,colo:region,country:"DE"}); } if (payload.action === "check") {
       const pending = payload.pending;
       if (!pending?.note_code || !pending?.pay_amount || !pending?.note_created_at || !pending?.expires_at) {
         return send({ status: "error", error: "pending_required" }, 400);
@@ -149,7 +149,7 @@ const server = http.createServer(async (req, res) => {
       }
       const data = await binancePayHistory(from, Math.min(to, Date.now() + 60 * 1000));
       const tx = data.find((item) => matchTransaction(item, pending));
-      if (!tx) return send({ status: "waiting", colo: region, country: "DE" });
+      if (!tx) return send({status:"waiting",...seenInfo(data,pending),tx_count:data.length,colo:region,country:"DE"});
       return send({
         status: "matched",
         colo: region,
