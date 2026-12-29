@@ -1,4 +1,4 @@
-// HayDayMax Binance relay — Render (Frankfurt) free web service
+// HayDayMax Binance relay v4 — Render (Frankfurt) free web service
 // Same logic as Cloudflare Worker version, plain Node http, no dependencies.
 // Secrets via Render Environment: BINANCE_API_KEY, BINANCE_API_SECRET,
 // RELAY_SHARED_SECRET. Never in code/chat/git.
@@ -137,7 +137,7 @@ const server = http.createServer(async (req, res) => {
       await binancePayHistory(now - 60 * 1000, now);
       return send({ status: "configured", configured: true, colo: region, country: "DE" });
     }
-    if (payload.action === "check") {
+    if (payload.action === "check_batch") { const list=Array.isArray(payload.pending)?payload.pending.slice(0,50):[]; if(!list.length) return send({status:"ok",results:[],colo:region,country:"DE"}); const from=Math.min(...list.map(x=>new Date(x.note_created_at).getTime()-120000)); const to=Math.max(...list.map(x=>new Date(x.expires_at).getTime()+600000)); if(!Number.isFinite(from)||!Number.isFinite(to)||to<from||to-from>86400000) return send({status:"error",error:"bad_window"},400); const data=await binancePayHistory(from,Math.min(to,Date.now()+60000)); const results=list.map(pending=>{const tx=data.find(item=>matchTransaction(item,pending)); if(tx) return {note_code:pending.note_code,status:"matched",tx:{id:txIdOf(tx),amount:usdtAmountOf(tx),currency:"USDT",time_iso:new Date(txTimeOf(tx)).toISOString()}}; const seen=data.filter(item=>noteCodeOf(item?.note)===noteCodeOf(pending.note_code)); let detail="no_transfer_with_note"; if(seen.length){const ok=seen.some(item=>{const a=usdtAmountOf(item);return a!==null&&a>0&&Math.round(a*100)===Math.round(Number(pending.pay_amount)*100)});detail=ok?"note_and_amount_seen_time_outside_window":"note_seen_amount_mismatch"} return {note_code:pending.note_code,status:"waiting",detail};}); return send({status:"ok",results,tx_count:data.length,colo:region,country:"DE"}); } if (payload.action === "check") {
       const pending = payload.pending;
       if (!pending?.note_code || !pending?.pay_amount || !pending?.note_created_at || !pending?.expires_at) {
         return send({ status: "error", error: "pending_required" }, 400);
