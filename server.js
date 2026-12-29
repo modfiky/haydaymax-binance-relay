@@ -67,10 +67,10 @@ function usdtAmountOf(tx) {
   return null;
 }
 
-function matchTransaction(tx, req) {
+function noteCodeOf(v) { const raw = String(v ?? "").toUpperCase(); const m = raw.match(/HD[-\s]?([A-Z0-9]{8})/); return m ? "HD-" + m[1] : raw.trim(); }function matchTransaction(tx, req) {
   if (!tx || !txIdOf(tx)) return false;
-  const note = String(tx.note ?? "").trim().toUpperCase();
-  if (!note || note !== String(req.note_code).trim().toUpperCase()) return false;
+  const note = noteCodeOf(tx.note);
+  if (!note || note !== noteCodeOf(req.note_code)) return false;
   const amt = usdtAmountOf(tx);
   if (amt === null || amt <= 0) return false;
   if (Math.round(amt * 100) !== Math.round(Number(req.pay_amount) * 100)) return false;
